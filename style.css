@@ -205,3 +205,8 @@ video{width:100%;display:block;aspect-ratio:16/9}
 .flashcard .review-actions button.primary{background:var(--red);border-color:var(--red);color:#fff}
 .count,nav span,.cover,.progress-bar{background:#F0ECE5}
 .note-section summary{background:var(--gold-soft)}
+
+/* 移动端兼容：防止听写选句下拉框撑宽视口 */
+select{max-width:100%;min-width:0}
+.dict-toolbar label{min-width:0;flex-wrap:wrap}
+.dict-toolbar select{max-width:min(100%,420px);min-width:0}
