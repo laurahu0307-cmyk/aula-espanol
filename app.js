@@ -128,15 +128,32 @@ async function watch(id,params={}){
  const video=document.querySelector('#video'), mode=document.querySelector('#mode'), cap=document.querySelector('#caption');
  const controller=new AbortController();let active=-1,loop=false,disposed=false,lastSave=0,pendingSeek=null;
  noteWords=[];cues=[];dictState=null;
- currentCleanup=()=>{disposed=true;controller.abort();video.pause();if(video.currentTime>0) {progress[id]=video.currentTime;write(KEY.progress,progress)}};
+ currentCleanup=()=>{disposed=true;controller.abort();video.pause();if(mediaObjectUrl)URL.revokeObjectURL(mediaObjectUrl);if(video.currentTime>0) {progress[id]=video.currentTime;write(KEY.progress,progress)}};
+ let mediaObjectUrl=null,mediaLoad=null,pendingPlay=true;
+ const status=document.querySelector('#status');
  function seekTo(t,autoplay=true){
   if(disposed)return;
-  if(video.readyState<1){pendingSeek=t;video.load();return}
-  video.currentTime=t;if(autoplay)video.play().catch(()=>{});
+  t=Math.max(0,Number(t)||0);
+  if(video.readyState<1){pendingSeek=t;pendingPlay=autoplay;if(video.networkState===0)video.load();return}
+  const canSeek=t===0||!!mediaObjectUrl||Array.from({length:video.seekable.length},(_,i)=>[video.seekable.start(i),video.seekable.end(i)]).some(([a,b])=>a<=t&&b>=t);
+  if(!canSeek){
+   pendingSeek=t;pendingPlay=autoplay;
+   if(mediaLoad)return;
+   if(status)status.textContent='正在准备可跳转的视频，请稍候…';
+   mediaLoad=fetch(asset(id,'video.mp4'),{signal:controller.signal})
+    .then(r=>{if(!r.ok)throw Error('video');return r.blob()})
+    .then(blob=>{if(disposed)return;mediaObjectUrl=URL.createObjectURL(blob);video.src=mediaObjectUrl})
+    .catch(()=>{if(!disposed&&status)status.textContent='视频准备失败，请刷新后重试。';pendingSeek=null})
+    .finally(()=>{mediaLoad=null});
+   return;
+  }
+  video.currentTime=Math.min(t,Number.isFinite(video.duration)?Math.max(0,video.duration-0.01):t);
+  if(status)status.textContent='已跳转至 '+clock(t);
+  if(autoplay)video.play().catch(()=>{if(status)status.textContent='已跳转至 '+clock(t)+'，请点击播放。'});
  }
  video.addEventListener('loadedmetadata',()=>{
-  if(pendingSeek!==null){video.currentTime=pendingSeek;pendingSeek=null;video.play().catch(()=>{});}
-  else if(progress[id]&&progress[id]<video.duration-3)video.currentTime=progress[id];
+  if(pendingSeek!==null){const t=pendingSeek,play=pendingPlay;pendingSeek=null;seekTo(t,play);}
+  else if(progress[id]&&progress[id]<video.duration-3)seekTo(progress[id],false);
  });
  document.querySelector('#speed').onchange=e=>video.playbackRate=Number(e.target.value);
  document.querySelector('#loop').onclick=e=>{loop=!loop;e.target.textContent='单句循环：'+(loop?'开':'关');e.target.classList.toggle('selected',loop)};
