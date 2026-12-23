@@ -8,7 +8,9 @@ const lessons = [
    words:[['concienciarse de','意识到，注意到'],['el capricho','一时的愿望，阳性名词'],['la inmediatez','即时性，阴性名词'],['darse cuenta de','意识到'],['replantearse','重新考虑'],['el presupuesto','预算，阳性名词']],
    grammar:[['soler + 不定式','solía comprar 表示过去经常购买。'],['a no ser que + 虚拟式','表示除非，例如 a no ser que tengas certeza。'],['过去完成时','no lo había usado 描述过去某时之前的情况。']]}
 ];
-const KEY={saved:'aula-saved',progress:'aula-progress',words:'aula-words',wrong:'aula-dictation-wrong',review:'aula-review',log:'aula-review-log'};
+const CFG=window.AULA_CONFIG||{};
+const P=CFG.storagePrefix||'aula-';
+const KEY={saved:P+'saved',progress:P+'progress',words:P+'words',wrong:P+'dictation-wrong',review:P+'review',log:P+'review-log'};
 const app=document.querySelector('#app');
 const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}};
 const write=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{}};
@@ -26,6 +28,15 @@ const icon=(name)=>{
  return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+paths[name]+'</svg>';
 };
 const asset=(id,file)=>'assets/'+id+'/'+file;
+const mediaUrl=(id)=>(CFG.mediaBase||'')+asset(id,'video.mp4');
+async function fetchMedia(id,signal){
+ const urls=[mediaUrl(id),CFG.mediaFallbackBase?CFG.mediaFallbackBase+asset(id,'video.mp4'):''].filter((v,i,a)=>v&&a.indexOf(v)===i);
+ for(const url of urls){
+  try{const r=await fetch(url,{signal});if(r.ok)return await r.blob()}
+  catch(e){if(signal.aborted)throw e}
+ }
+ throw Error('video unavailable');
+}
 const escapeText=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clock=t=>{t=Math.max(0,Math.floor(t));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
 const norm=s=>String(s||'').toLowerCase().normalize('NFC').replace(/[¿?¡!.,;:…"']/g,'').replace(/\s+/g,' ').trim();
@@ -113,7 +124,7 @@ async function watch(id,params={}){
  currentLessonId=id;
  app.innerHTML='<div class="crumb"><a href="#library">素材库</a> / '+l.id+'</div>'+
  '<div class="detail-head"><div><div class="eyebrow">'+l.level+' · '+l.topic+'</div><h1 class="page-title">'+l.zh+'</h1><p class="subtle">'+l.title+'</p></div>'+bookmark(id)+'</div>'+
- '<div class="detail-grid"><div><div class="player"><video id="video" controls playsinline preload="metadata" poster="'+asset(id,'poster.jpg')+'" src="'+asset(id,'video.mp4')+'"></video><div class="caption" id="caption" aria-live="off"></div></div>'+
+ '<div class="detail-grid"><div><div class="player"><video id="video" controls playsinline preload="metadata" poster="'+asset(id,'poster.jpg')+'" src="'+mediaUrl(id)+'"></video><div class="caption" id="caption" aria-live="off"></div></div>'+
  '<div class="controls"><label>字幕 <select id="mode"><option value="both">中西双语</option><option value="es">仅西语</option><option value="zh">仅中文</option><option value="off">隐藏</option></select></label>'+
  '<label>倍速 <select id="speed"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>'+
  '<button class="secondary" id="loop">单句循环：关</button></div><p class="subtle" id="status">点击右侧句子可跳转播放。</p></div>'+
@@ -140,8 +151,7 @@ async function watch(id,params={}){
    pendingSeek=t;pendingPlay=autoplay;
    if(mediaLoad)return;
    if(status)status.textContent='正在准备可跳转的视频，请稍候…';
-   mediaLoad=fetch(asset(id,'video.mp4'),{signal:controller.signal})
-    .then(r=>{if(!r.ok)throw Error('video');return r.blob()})
+   mediaLoad=fetchMedia(id,controller.signal)
     .then(blob=>{if(disposed)return;mediaObjectUrl=URL.createObjectURL(blob);video.src=mediaObjectUrl})
     .catch(()=>{if(!disposed&&status)status.textContent='视频准备失败，请刷新后重试。';pendingSeek=null})
     .finally(()=>{mediaLoad=null});
@@ -309,7 +319,7 @@ function reviewPage(){
  const list=all.filter(x=>reviewTab==='all'||reviewTab==='learning'&&x.status==='learning'||reviewTab==='known'&&x.status==='known'||reviewTab===x.kind);
  app.innerHTML='<div class="crumb"><a href="#library">素材库</a> / 复习中心</div>'+
  '<div class="eyebrow">REVIEW CENTER</div><h1 class="page-title">复习中心</h1><p class="subtle">集中复习收藏单词与听写错题，记录掌握状态与复习进度。</p>'+
- '<div class="notice">样品阶段说明：收藏、听写错题与复习进度仅保存在<strong>当前设备浏览器</strong>（localStorage），不会跨设备同步；清除浏览器数据或换设备后会丢失。正式上线时可接入账号云同步。</div>'+
+ '<div class="notice">学习数据说明：收藏、听写错题与复习进度仅保存在<strong>当前设备浏览器</strong>（localStorage），不会跨设备同步；清除浏览器数据或换设备后会丢失。可通过上方「导出学习数据」备份。</div>'+
  '<div class="stats"><div class="stat"><b>'+words.length+'</b><span>收藏单词</span></div><div class="stat"><b>'+wrongs.length+'</b><span>听写错题</span></div>'+
  '<div class="stat"><b>'+known+'</b><span>已掌握</span></div><div class="stat"><b>'+pct+'%</b><span>复习进度<div class="progress-bar"><i style="width:'+pct+'%"></i></div></span></div></div>'+
  '<div class="review-toolbar"><button class="primary" id="start-flash">开始逐条复习</button>'+
@@ -430,9 +440,8 @@ document.addEventListener('click',e=>{
   if(act==='reveal')flash.revealed=true;
   else if(act==='known'||act==='again'){setMastery(flash.queue[flash.idx],act==='known'?'known':'learning');flash.idx++;flash.revealed=false}
   else if(act==='skip'){flash.idx++;flash.revealed=false}
-  renderFlash();
-  const holder=document.querySelector('#flash-holder');
-  if(flash&&flash.idx>=flash.queue.length)reviewPage();
+  if(act==='known'||act==='again'||flash.idx>=flash.queue.length)reviewPage();
+  else renderFlash();
   return;
  }
 });
